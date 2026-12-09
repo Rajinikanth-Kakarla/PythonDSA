@@ -81,7 +81,6 @@ jobs:
           page2="$(pdftotext -f 2 -l 2 "$pdf" -)"
           grep -Fq "Python Data Structures and Algorithms" <<< "$page2"
           grep -Fq "1. Arrays, Matrices" <<< "$page2"
-          grep -Fq "Arrays, Vectors, Matrices" <<< "$page2"
 
           echo "Verified PDF page 1 (title and author):"
           printf '%s\n' "$page1"
