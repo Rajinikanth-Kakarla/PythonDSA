@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a single PDF book from every Jupyter notebook under notebooks/."""
+"""Build one PDF book from every Jupyter notebook under notebooks/."""
 from __future__ import annotations
 
 import json
@@ -18,8 +18,8 @@ QUARTO_BOOK = ROOT / "_book" / "book.pdf"
 
 
 def natural_key(path: Path) -> tuple[tuple[int, int | str], ...]:
-    """Sort names naturally without comparing integers directly to strings."""
-    parts = re.split(r"(\d+)", path.as_posix())
+    """Sort notebook paths naturally (chapter2 before chapter10)."""
+    parts = re.split("([0-9]+)", path.as_posix())
     return tuple((0, int(part)) if part.isdigit() else (1, part.casefold())
                  for part in parts)
 
@@ -37,6 +37,7 @@ def main() -> int:
         print(f"No .ipynb files found under {NOTEBOOKS}", file=sys.stderr)
         return 1
 
+    loaded = []
     code_cells = 0
     for notebook_path in notebooks:
         try:
@@ -46,14 +47,41 @@ def main() -> int:
             print(f"Invalid notebook {notebook_path.relative_to(ROOT)}: {exc}",
                   file=sys.stderr)
             return 1
-        code_cells += sum(cell.cell_type == "code" for cell in notebook.cells)
+
+        notebook_code_cells = sum(cell.cell_type == "code" for cell in notebook.cells)
+        code_cells += notebook_code_cells
+        loaded.append((notebook_path, notebook, notebook_code_cells))
 
     print(f"Found {len(notebooks)} notebook(s) with {code_cells} code cell(s).")
-    if code_cells == 0:
-        print("These notebooks contain no code cells; Quarto will render their Markdown content.")
 
-    # Quarto books require a landing page. Generate one here; do not create or
-    # depend on a README file.
+    # If any notebook contains code, give every Python notebook a usable kernel
+    # spec in this temporary CI checkout. The source notebook content is kept
+    # intact; only execution metadata is normalized for the runner.
+    if code_cells:
+        for notebook_path, notebook, notebook_code_cells in loaded:
+            language = str(
+                notebook.metadata.get("language_info", {}).get("name", "python")
+            ).lower()
+            if notebook_code_cells and language not in {"python", "python3"}:
+                print(
+                    f"Unsupported code kernel in {notebook_path.relative_to(ROOT)}: "
+                    f"{language}. This workflow is configured for Python notebooks.",
+                    file=sys.stderr,
+                )
+                return 1
+            notebook.metadata["kernelspec"] = {
+                "display_name": "Python 3",
+                "language": "python",
+                "name": "python3",
+            }
+            nbformat.write(notebook, notebook_path)
+
+    execute_enabled = code_cells > 0
+    if not execute_enabled:
+        print("No code cells were found. Rendering notebook Markdown without starting a Jupyter kernel.")
+
+    # Quarto requires a landing page. Generate one here; README files are not
+    # discovered or included in the chapter list.
     (ROOT / "index.qmd").write_text(
         "# Python Data Structures and Algorithms\n\n"
         "This book is generated from the Jupyter notebooks in the "
@@ -72,7 +100,7 @@ def main() -> int:
         "  type: book\n"
         "  output-dir: _book\n\n"
         "execute:\n"
-        "  enabled: true\n"
+        f"  enabled: {'true' if execute_enabled else 'false'}\n"
         "  freeze: false\n"
         "  cache: false\n\n"
         "book:\n"
