@@ -31,7 +31,9 @@ jobs:
           version: "1.6.43"
 
       - name: Install LaTeX
-        run: quarto install tinytex
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-xetex texlive-latex-extra texlive-fonts-recommended
 
       - name: Install Python dependencies
         working-directory: python_data_structures
