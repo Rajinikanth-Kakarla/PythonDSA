@@ -19,7 +19,7 @@ QUARTO_BOOK = ROOT / "_book" / "book.pdf"
 
 def natural_key(path: Path) -> tuple[tuple[int, int | str], ...]:
     """Sort names naturally without comparing integers directly to strings."""
-    parts = re.split(r"(\\d+)", path.as_posix())
+    parts = re.split(r"(\d+)", path.as_posix())
     return tuple((0, int(part)) if part.isdigit() else (1, part.casefold())
                  for part in parts)
 
