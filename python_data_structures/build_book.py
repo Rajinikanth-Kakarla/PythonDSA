@@ -19,7 +19,13 @@ def main():
         print(f"No .ipynb files found in {NOTEBOOKS}", file=sys.stderr)
         return 1
 
-    # Quarto's book project renders each notebook as a chapter and executes it.
+    # Quarto requires a book landing page; generate it rather than adding a README.
+    (ROOT / "index.qmd").write_text(
+        "# Python Data Structures and Algorithms\n\n"
+        "This book is generated automatically from the Jupyter notebooks in the notebooks/ directory. "
+        "Each notebook is executed during the build and included as a chapter.\n",
+        encoding="utf-8",
+    )
     chapter_lines = "\n".join(f'    - "notebooks/{p.name}"' for p in notebooks)
     config = f"""project:
   type: book
@@ -28,6 +34,7 @@ def main():
 book:
   title: "Python Data Structures and Algorithms"
   chapters:
+    - "index.qmd"
 {chapter_lines}
 
 format:
