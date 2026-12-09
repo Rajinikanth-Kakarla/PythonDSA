@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build one PDF book from every Jupyter notebook under notebooks/."""
+"""Build a single PDF book using notebooks/index.ipynb as the book home page."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,8 @@ import nbformat
 
 ROOT = Path(__file__).resolve().parent
 NOTEBOOKS = ROOT / "notebooks"
+INDEX_NOTEBOOK = NOTEBOOKS / "index.ipynb"
+INDEX_PAGE = ROOT / "index.qmd"
 OUTPUT = ROOT / "book.pdf"
 QUARTO_BOOK = ROOT / "_book" / "Python-Data-Structures-and-Algorithms.pdf"
 
@@ -29,16 +31,19 @@ def main() -> int:
         print(f"Notebook directory does not exist: {NOTEBOOKS}", file=sys.stderr)
         return 1
 
+    if not INDEX_NOTEBOOK.is_file():
+        print(
+            f"Required table-of-contents notebook is missing: {INDEX_NOTEBOOK}",
+            file=sys.stderr,
+        )
+        return 1
+
     notebooks = sorted(
         (path for path in NOTEBOOKS.rglob("*.ipynb") if path.is_file()),
         key=lambda path: natural_key(path.relative_to(NOTEBOOKS)),
     )
-    if not notebooks:
-        print(f"No .ipynb files found under {NOTEBOOKS}", file=sys.stderr)
-        return 1
 
-    loaded = []
-    code_cells = 0
+    loaded: dict[Path, nbformat.NotebookNode] = {}
     for notebook_path in notebooks:
         try:
             notebook = nbformat.read(notebook_path, as_version=4)
@@ -47,18 +52,56 @@ def main() -> int:
             print(f"Invalid notebook {notebook_path.relative_to(ROOT)}: {exc}",
                   file=sys.stderr)
             return 1
+        loaded[notebook_path] = notebook
 
-        notebook_code_cells = sum(cell.cell_type == "code" for cell in notebook.cells)
-        code_cells += notebook_code_cells
-        loaded.append((notebook_path, notebook, notebook_code_cells))
+    # Use the user's index.ipynb content verbatim as the Quarto book home page.
+    # Do not add generated introduction text and do not include index.ipynb
+    # again as a separate chapter.
+    index_notebook = loaded[INDEX_NOTEBOOK]
+    index_markdown = [
+        str(cell.source)
+        for cell in index_notebook.cells
+        if cell.cell_type == "markdown" and str(cell.source).strip()
+    ]
+    if not index_markdown:
+        print(
+            "notebooks/index.ipynb must contain Markdown cells for the table of contents.",
+            file=sys.stderr,
+        )
+        return 1
+    if any(cell.cell_type == "code" for cell in index_notebook.cells):
+        print(
+            "notebooks/index.ipynb is the table of contents; keep it Markdown-only. "
+            "Put executable Python cells in a separate chapter notebook.",
+            file=sys.stderr,
+        )
+        return 1
 
-    print(f"Found {len(notebooks)} notebook(s) with {code_cells} code cell(s).")
+    INDEX_PAGE.write_text("\n\n".join(index_markdown).rstrip() + "\n",
+                          encoding="utf-8")
 
-    # If any notebook contains code, give every Python notebook a usable kernel
-    # spec in this temporary CI checkout. The source notebook content is kept
-    # intact; only execution metadata is normalized for the runner.
+    # The index notebook is represented by index.qmd above. All other notebooks
+    # remain individual book chapters in natural filename order.
+    chapter_notebooks = [path for path in notebooks if path != INDEX_NOTEBOOK]
+    code_cells = sum(
+        cell.cell_type == "code"
+        for notebook_path in chapter_notebooks
+        for cell in loaded[notebook_path].cells
+    )
+    print(
+        f"Using notebooks/index.ipynb as the table of contents; "
+        f"found {len(chapter_notebooks)} chapter notebook(s) "
+        f"with {code_cells} code cell(s)."
+    )
+
+    # Normalize Python kernelspecs in the CI checkout when code execution is
+    # needed. The index notebook is excluded because it is rendered as QMD.
     if code_cells:
-        for notebook_path, notebook, notebook_code_cells in loaded:
+        for notebook_path in chapter_notebooks:
+            notebook = loaded[notebook_path]
+            notebook_code_cells = sum(
+                cell.cell_type == "code" for cell in notebook.cells
+            )
             language = str(
                 notebook.metadata.get("language_info", {}).get("name", "python")
             ).lower()
@@ -78,21 +121,12 @@ def main() -> int:
 
     execute_enabled = code_cells > 0
     if not execute_enabled:
-        print("No code cells were found. Rendering notebook Markdown without starting a Jupyter kernel.")
+        print("No chapter code cells found. Rendering Markdown without starting a Jupyter kernel.")
 
-    # Quarto requires a landing page. Generate one here; README files are not
-    # discovered or included in the chapter list.
-    (ROOT / "index.qmd").write_text(
-        "# Python Data Structures and Algorithms\n\n"
-        "This book is generated from the Jupyter notebooks in the "
-        "notebooks/ directory. Each notebook is included as a separate chapter.\n",
-        encoding="utf-8",
-    )
-
-    chapters = ["    - " + json.dumps("index.qmd")]
+    chapters = ['    - "index.qmd"']
     chapters.extend(
         "    - " + json.dumps(path.relative_to(ROOT).as_posix())
-        for path in notebooks
+        for path in chapter_notebooks
     )
 
     config = (
