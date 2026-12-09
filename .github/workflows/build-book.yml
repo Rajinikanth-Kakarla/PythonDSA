@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-notebook-book
+  cancel-in-progress: true
+
 jobs:
   build-book:
     runs-on: ubuntu-latest
@@ -33,17 +37,27 @@ jobs:
       - name: Install LaTeX
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends texlive-xetex texlive-latex-extra texlive-fonts-recommended
+          sudo apt-get install -y --no-install-recommends lmodern texlive-xetex texlive-latex-extra texlive-fonts-recommended
+          command -v xelatex
+          kpsewhich lmodern.sty
+          xelatex --version | head -n 2
 
       - name: Install Python dependencies
         working-directory: python_data_structures
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          python -c "import nbformat, ipykernel; print('Notebook runtime dependencies are ready.')"
 
       - name: Execute notebooks and build PDF
         working-directory: python_data_structures
         run: python build_book.py
+
+      - name: Verify generated PDF
+        run: |
+          test -s python_data_structures/book.pdf
+          file python_data_structures/book.pdf
+          head -c 5 python_data_structures/book.pdf | grep -q '%PDF-'
 
       - name: Commit generated book
         uses: stefanzweifel/git-auto-commit-action@v5
