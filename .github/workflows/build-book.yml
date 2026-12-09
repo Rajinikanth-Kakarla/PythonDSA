@@ -34,11 +34,12 @@ jobs:
         with:
           version: "1.6.43"
 
-      - name: Install LaTeX
+      - name: Install LaTeX and PDF inspection tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends lmodern texlive-xetex texlive-latex-extra texlive-fonts-recommended
+          sudo apt-get install -y --no-install-recommends lmodern texlive-xetex texlive-latex-extra texlive-fonts-recommended poppler-utils
           command -v xelatex
+          command -v pdftotext
           kpsewhich lmodern.sty
           xelatex --version | head -n 2
 
@@ -55,11 +56,31 @@ jobs:
         working-directory: python_data_structures
         run: python build_book.py
 
-      - name: Verify generated PDF
+      - name: Verify generated PDF layout
+        shell: bash
         run: |
-          test -s python_data_structures/book.pdf
-          file python_data_structures/book.pdf
-          head -c 5 python_data_structures/book.pdf | grep -q '%PDF-'
+          set -euo pipefail
+          pdf="python_data_structures/book.pdf"
+          test -s "$pdf"
+          file "$pdf"
+          head -c 5 "$pdf" | grep -q '%PDF-'
+
+          # The title and author must occupy physical page 1.
+          page1="$(pdftotext -f 1 -l 1 "$pdf" -)"
+          grep -Fq "Python Data Structures and Algorithms" <<< "$page1"
+          grep -Fq "Rajinikanth Kakarla" <<< "$page1"
+
+          # The user's own index notebook must begin on physical page 2.
+          # This also catches an automatically generated TOC inserted before it.
+          page2="$(pdftotext -f 2 -l 2 "$pdf" -)"
+          grep -Fq "Python Data Structures and Algorithms" <<< "$page2"
+          grep -Fq "1. Arrays, Matrices" <<< "$page2"
+          grep -Fq "Arrays, Vectors, Matrices" <<< "$page2"
+
+          echo "Verified PDF page 1 (title and author):"
+          printf '%s\n' "$page1"
+          echo "Verified PDF page 2 (user-provided contents):"
+          printf '%s\n' "$page2" | head -n 35
 
       - name: Commit generated book
         uses: stefanzweifel/git-auto-commit-action@v5
