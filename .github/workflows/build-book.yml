@@ -71,21 +71,36 @@ jobs:
           file "$pdf"
           head -c 5 "$pdf" | grep -q '%PDF-'
 
-          # The title and author must occupy physical page 1.
+          # Extract and show the first two physical pages before validating them.
           page1="$(pdftotext -f 1 -l 1 "$pdf" -)"
-          grep -Fq "Python Data Structures and Algorithms" <<< "$page1"
-          grep -Fq "Rajinikanth Kakarla" <<< "$page1"
-
-          # The user's own index notebook must begin on physical page 2.
-          # This also catches an automatically generated TOC inserted before it.
           page2="$(pdftotext -f 2 -l 2 "$pdf" -)"
-          grep -Fq "Python Data Structures and Algorithms" <<< "$page2"
-          grep -Fq "1. Arrays, Matrices" <<< "$page2"
+          page1_flat="$(printf '%s' "$page1" | tr '\r\n' '  ' | sed -E 's/ +/ /g')"
+          page2_flat="$(printf '%s' "$page2" | tr '\r\n' '  ' | sed -E 's/ +/ /g')"
 
-          echo "Verified PDF page 1 (title and author):"
+          echo "===== EXTRACTED PDF PAGE 1 ====="
           printf '%s\n' "$page1"
-          echo "Verified PDF page 2 (user-provided contents):"
-          printf '%s\n' "$page2" | head -n 35
+          echo "===== EXTRACTED PDF PAGE 2 ====="
+          printf '%s\n' "$page2" | head -n 45
+
+          # Page 1 must be the title page, with both the title and author's name.
+          if [[ "$page1_flat" != *"Python Data Structures and Algorithms"* ]]; then
+            echo "::error::The book title is missing from physical page 1."
+            exit 1
+          fi
+          if [[ "$page1_flat" != *"Rajinikanth Kakarla"* ]]; then
+            echo "::error::The author name is missing from physical page 1."
+            exit 1
+          fi
+
+          # Page 2 must start with the user's index notebook, not a generated TOC.
+          if [[ "$page2_flat" != *"Python Data Structures and Algorithms"* ]]; then
+            echo "::error::The user's index heading is missing from physical page 2."
+            exit 1
+          fi
+          if [[ "$page2_flat" != *"1. Arrays, Matrices"* ]]; then
+            echo "::error::The first topic from index.ipynb is missing from physical page 2."
+            exit 1
+          fi
 
       - name: Commit generated book
         uses: stefanzweifel/git-auto-commit-action@v5
