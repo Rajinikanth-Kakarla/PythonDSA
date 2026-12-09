@@ -14,7 +14,7 @@ import nbformat
 ROOT = Path(__file__).resolve().parent
 NOTEBOOKS = ROOT / "notebooks"
 OUTPUT = ROOT / "book.pdf"
-QUARTO_BOOK = ROOT / "_book" / "book.pdf"
+QUARTO_BOOK = ROOT / "_book" / "Python-Data-Structures-and-Algorithms.pdf"
 
 
 def natural_key(path: Path) -> tuple[tuple[int, int | str], ...]:
